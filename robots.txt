@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jimingim993-hash.github.io/ondochastudio-site/sitemap.xml

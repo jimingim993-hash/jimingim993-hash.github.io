@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- 검색엔진 소유확인 (필요할 때 아래 주석을 풀고 발급받은 코드를 넣으면 됩니다)
+     · 네이버 서치어드바이저: https://searchadvisor.naver.com/ → 사이트 등록 → HTML 태그
+     · 구글 서치콘솔: https://search.google.com/search-console → HTML 태그
+<meta name="naver-site-verification" content="여기에-네이버-발급-코드" />
+<meta name="google-site-verification" content="여기에-구글-발급-코드" />
+-->
+
+<title>온도차 스튜디오 | 하루의 기록</title>
+<meta name="description" content="온도차 스튜디오(ONDOCHA STUDIO) — 같은 하루도 사람마다 다른 온도로 지나갑니다. 그 온도차를 기록하는 1인 창작 스튜디오. 마음 돌봄 PDF · 맞춤 위젯 · 비주얼노벨.">
+<meta name="keywords" content="온도차스튜디오, 온도차 스튜디오, ONDOCHA STUDIO, 공부메이트, 마음의 문턱, HSP 마음돌봄 키트">
+<meta name="author" content="온도차 스튜디오">
+<meta name="robots" content="index, follow">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="온도차 스튜디오">
+<meta property="og:title" content="온도차 스튜디오 | 하루의 기록">
+<meta property="og:description" content="같은 하루도 사람마다 다른 온도로 지나갑니다. 그 온도차를 기록하는 1인 창작 스튜디오.">
+<meta property="og:url" content="https://jimingim993-hash.github.io/">
+<meta property="og:image" content="https://jimingim993-hash.github.io/ondochastudio-site/assets/maeum-threshold-cover.jpg">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="온도차 스튜디오 | 하루의 기록">
+<meta name="twitter:description" content="같은 하루도 사람마다 다른 온도로 지나갑니다. 그 온도차를 기록하는 1인 창작 스튜디오.">
+<meta name="twitter:image" content="https://jimingim993-hash.github.io/ondochastudio-site/assets/maeum-threshold-cover.jpg">
+
+<link rel="canonical" href="https://jimingim993-hash.github.io/ondochastudio-site/">
+<link rel="icon" type="image/png" href="https://jimingim993-hash.github.io/ondochastudio-site/assets/favicon.png">
+<link rel="apple-touch-icon" href="https://jimingim993-hash.github.io/ondochastudio-site/assets/favicon.png">
+<meta name="theme-color" content="#F4EFE4">
+
+<meta http-equiv="refresh" content="0; url=https://jimingim993-hash.github.io/ondochastudio-site/">
+
+<style>
+  :root {
+    --paper: #F4EFE4;
+    --paper-deep: #EDE5D6;
+    --ink: #23302B;
+    --ink-soft: #5C6B63;
+    --green: #1E4B3B;
+    --line: rgba(35, 48, 43, .14);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    padding: 32px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(120% 120% at 50% 0%, var(--paper) 0%, var(--paper-deep) 100%);
+    color: var(--ink);
+    font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+                 "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  .card {
+    width: 100%;
+    max-width: 460px;
+    padding: 40px 32px 34px;
+    text-align: center;
+    background: #FFFDF8;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: 0 18px 48px -32px rgba(30, 75, 59, .55);
+  }
+  .mark { width: 54px; height: 54px; display: block; margin: 0 auto 18px; }
+  .eyebrow {
+    margin: 0 0 10px;
+    font-size: 11px;
+    letter-spacing: .22em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  h1 {
+    margin: 0 0 14px;
+    font-size: 23px;
+    line-height: 1.4;
+    letter-spacing: -.01em;
+    color: var(--green);
+    font-weight: 600;
+  }
+  .lead {
+    margin: 0 0 26px;
+    font-size: 14.5px;
+    color: var(--ink-soft);
+    word-break: keep-all;
+  }
+  .btn {
+    display: inline-block;
+    padding: 14px 26px;
+    border-radius: 999px;
+    background: var(--green);
+    color: #FFFDF8;
+    font-size: 14.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: transform .18s ease, opacity .18s ease;
+  }
+  .btn:hover, .btn:focus-visible { opacity: .9; transform: translateY(-1px); }
+  .url {
+    display: block;
+    margin-top: 16px;
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    text-decoration: none;
+    word-break: break-all;
+  }
+  .url:hover { text-decoration: underline; }
+  .foot {
+    margin: 28px 0 0;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .foot a { color: var(--ink-soft); text-decoration: none; }
+  .foot a:hover { color: var(--green); text-decoration: underline; }
+  .foot span { opacity: .45; margin: 0 7px; }
+  @media (max-width: 420px) {
+    .card { padding: 32px 22px 28px; border-radius: 18px; }
+    h1 { font-size: 20px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn { transition: none; }
+    .btn:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <img class="mark" src="https://jimingim993-hash.github.io/ondochastudio-site/assets/logo-mark.png" alt="" width="54" height="54">
+    <p class="eyebrow">ONDOCHA STUDIO</p>
+    <h1>온도차 스튜디오<br>공식 홈페이지로 이동합니다</h1>
+    <p class="lead">같은 하루도 사람마다 다른 온도로 지나갑니다.<br>잠시 후 자동으로 넘어가지 않으면 아래 버튼을 눌러 주세요.</p>
+
+    <a class="btn" href="https://jimingim993-hash.github.io/ondochastudio-site/">온도차 스튜디오 둘러보기</a>
+    <a class="url" href="https://jimingim993-hash.github.io/ondochastudio-site/">https://jimingim993-hash.github.io/ondochastudio-site/</a>
+
+    <p class="foot">
+      <a href="https://jimingim993-hash.github.io/ondochastudio-site/blog.html">매거진</a>
+      <span>·</span>
+      <a href="https://www.instagram.com/ondocha.studio/" target="_blank" rel="noopener">인스타그램</a>
+      <span>·</span>
+      <a href="https://jimingim993-hash.github.io/ondochastudio-site/sitemap.xml">사이트맵</a>
+    </p>
+  </main>
+
+<script>
+  window.location.replace("https://jimingim993-hash.github.io/ondochastudio-site/");
+</script>
+</body>
+</html>
