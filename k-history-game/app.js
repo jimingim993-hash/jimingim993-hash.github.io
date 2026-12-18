@@ -929,7 +929,9 @@
     const key = 'all';
     const avoid = state.lastRun[key] || [];
     const pool = basePoolAll();
-    const ordered = rp.full ? orderBaseFull(pool, avoid) : orderBase(pool, avoid);
+    // 완전 랜덤 토글이 켜져 있거나 230문항을 모두 한 번씩 풀었으면 전체를 무작위로 섞는다
+    const allTried = pool.length > 0 && pool.every(q => solvedCount(q) > 0);
+    const ordered = (rp.full || allTried) ? orderBaseFull(pool, avoid) : orderBase(pool, avoid);
     const base = ordered.slice(0, Math.min(baseN, pool.length));
     const vars = makeVariants(variantN, null, state.lastFacts[key] || []);
     const qids = shuffle(base.map(q => q.id).concat(vars.map(v => v.id)));
