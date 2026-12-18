@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한국사 퀘스트 ⚔️ 한능검 심화 게임형 학습</title>
+<meta name="description" content="제82회 한국사능력검정시험 심화 대비 — 7개 시대 226문항 퀘스트, 오답 보스전, 짝짓기 챌린지, 노션 단권화 전체 도감을 한 곳에서. 기록은 브라우저에만 저장됩니다.">
+<meta name="theme-color" content="#1E2A44">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23C64B34'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%23FBF3E2' font-family='serif' font-weight='900'%3E%E5%8F%B2%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="paper-grain" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <button class="brand" type="button" data-nav="home" aria-label="한국사 퀘스트 홈으로">
+      <span class="brand-seal">史</span>
+      <span class="brand-text">
+        <strong>한국사 퀘스트</strong>
+        <small>한능검 심화 · 제82회 대비</small>
+      </span>
+    </button>
+    <nav class="gnav" id="gnav" aria-label="주요 메뉴">
+      <button type="button" data-nav="home" class="active"><i>🏠</i><span>홈</span></button>
+      <button type="button" data-nav="stages"><i>⚔️</i><span>스테이지</span></button>
+      <button type="button" data-nav="boss"><i>👹</i><span>오답 보스전</span><em id="nav-wrong-badge" class="nav-badge">0</em></button>
+      <button type="button" data-nav="match"><i>🎴</i><span>짝짓기</span></button>
+      <button type="button" data-nav="codex"><i>📖</i><span>도감</span></button>
+    </nav>
+    <button type="button" class="sound-btn" id="sound-btn" aria-label="효과음 켜기/끄기" title="효과음 켜기/끄기">🔊</button>
+  </div>
+</header>
+
+<main id="app" class="app" tabindex="-1"></main>
+
+<footer class="site-foot">
+  <div>한국사 퀘스트 · 제82회 한능검 심화 대비 학습 게임</div>
+  <div class="foot-sub">노션 <b>[2027 한능검 심화] 전체 범위 단권화</b> 원문 전수 반영 · 모든 기록은 이 브라우저(localStorage)에만 저장됩니다.</div>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<script src="data.js"></script>
+<script src="encyclopedia.js"></script>
+<script src="data/q1.js"></script>
+<script src="data/q2.js"></script>
+<script src="data/q3.js"></script>
+<script src="data/q4.js"></script>
+<script src="data/q5.js"></script>
+<script src="data/q6.js"></script>
+<script src="data/q7.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
