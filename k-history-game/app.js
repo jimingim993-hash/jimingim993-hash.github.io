@@ -363,7 +363,7 @@
               <span class="hero-pill">📚 <b>${TOTAL_Q}</b>문항 수록</span>
               <span class="hero-pill">⚔️ 7개 시대 스테이지</span>
               <span class="hero-pill">👹 오답 보스전</span>
-              <span class="hero-pill">📖 도감 17장</span>
+              <span class="hero-pill">📖 도감 ${ENC.length}장</span>
             </div>
             <div class="btn-row">
               <button type="button" class="btn btn-accent btn-lg" data-action="stage" data-id="${recStage.id}">⚔️ ${recStage.no} 스테이지 도전</button>
