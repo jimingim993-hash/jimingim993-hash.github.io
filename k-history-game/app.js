@@ -141,6 +141,17 @@
   function stageStat(id) {
     return state.stages[id] || { stars: 0, best: 0, runs: 0 };
   }
+  function stageProgress(stageId) {
+    const qs = BY_STAGE[stageId] || [];
+    let tried = 0, mastered = 0;
+    qs.forEach(q => {
+      const st = state.qstats[q.id];
+      if (st && st.s > 0) tried++;
+      if (st && st.c > 0) mastered++;
+    });
+    return { total: qs.length, tried, mastered, pct: qs.length ? Math.round(tried / qs.length * 100) : 0 };
+  }
+  function isDesktopView() { return window.matchMedia('(min-width: 1000px)').matches; }
   function addWrong(qid) {
     const prev = state.wrong[qid] || { n: 0, at: 0 };
     state.wrong[qid] = { n: prev.n + 1, at: Date.now() };
@@ -279,10 +290,10 @@
     match = null;
 
     if (view === 'codex') {
-      if (param) { codexOpen.add(param); }
+      if (param && ENC.some(c => c.id === param)) { codexActive = param; codexOpen.add(param); }
       renderCodexView();
       window.scrollTo(0, 0);
-      if (param) {
+      if (param && !isDesktopView()) {
         setTimeout(() => {
           const el = document.getElementById('enc-' + param);
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -316,6 +327,7 @@
   function stageCardHtml(s) {
     const st = stageStat(s.id);
     const wc = wrongCount(s.id);
+    const pr = stageProgress(s.id);
     return `<button type="button" class="stage-card" style="--tone:${s.tone}" data-action="stage" data-id="${s.id}">
       <span class="stage-no">
         <span class="ico">${s.icon}</span>
@@ -325,9 +337,13 @@
       <span class="stage-info">
         <span class="s-top"><h3>${esc(s.title)}</h3></span>
         <p>${esc(s.desc)}</p>
+        <span class="stage-prog" aria-label="진행률 ${pr.pct}%">
+          <span class="sp-track"><span class="sp-fill" style="width:${pr.pct}%"></span></span>
+          <span class="sp-txt"><b>${pr.pct}%</b> <small>${pr.tried}/${pr.total}문항</small></span>
+        </span>
         <span class="stage-meta">
           <span class="chip">📚 ${BY_STAGE[s.id].length}문항</span>
-          ${st.runs ? `<span class="chip gold">최고 ${st.best}/${QUEST_LEN}</span>` : `<span class="chip">아직 도전 전</span>`}
+          ${st.runs ? `<span class="chip gold">최고 ${st.best}/${QUEST_LEN}</span>` : ''}
           ${wc ? `<span class="chip red">👹 오답 ${wc}</span>` : ''}
         </span>
       </span>
@@ -348,6 +364,7 @@
     const dd = ddayInfo();
     const ddayTxt = dd.days > 0 ? `D-${dd.days}` : (dd.days === 0 ? 'D-DAY' : `D+${-dd.days}`);
     const readCount = ENC.filter(c => state.codex[c.id]).length;
+    const readPct = Math.round(readCount / ENC.length * 100);
     const recStage = STAGES.find(s => stageStat(s.id).stars < 3) || STAGES[0];
     const recCodex = ENC.find(c => !state.codex[c.id]) || ENC[0];
     const info = window.EXAM_INFO || {};
@@ -378,7 +395,7 @@
             <div class="exam-line"><span>시험일</span><b>${esc(info.date || '2027. 2. 13. (토) 10:30~11:50')}</b></div>
             <div class="exam-line"><span>원서접수</span><b>${esc(info.apply || '2027. 1. 12. ~ 1. 19.')}</b></div>
             <div class="exam-line"><span>합격 기준</span><b>1급 80 · 2급 70 · 3급 60점</b></div>
-            <div class="exam-line"><span>시험까지</span><b>${ddayTxt}</b></div>
+            <div class="exam-dday"><span>시험까지</span><b>${ddayTxt}</b></div>
             <div class="mini-note">모든 기록은 이 브라우저에만 저장돼요. 서버·로그인 없이 바로 시작!</div>
           </aside>
         </div>
@@ -399,7 +416,7 @@
             <span>${ti.next ? `다음 칭호 <b>${esc(ti.next.name)}</b>까지 ${comma(ti.next.min - state.xp)} XP` : `최고 칭호 달성! 🏆`}</span>
           </div>
           <div class="xp-bar"><div class="xp-fill" style="width:${Math.round(ti.prog * 100)}%"></div></div>
-          <div class="stat-grid" style="margin-top:14px">
+          <div class="stat-grid">
             <div class="stat-box"><div class="s-label">📝 오늘 푼 문제</div><div class="s-value">${ts.solved}<small>문제</small></div></div>
             <div class="stat-box gold"><div class="s-label">🔥 연속 학습</div><div class="s-value">${streak}<small>일</small></div></div>
             <div class="stat-box green"><div class="s-label">🎯 누적 정답률</div><div class="s-value">${acc}<small>%</small></div></div>
@@ -408,36 +425,67 @@
         </div>
       </section>
 
-      <div class="sec-head">
-        <h2>오늘 바로 할 것 <span class="n">추천</span></h2>
-      </div>
-      <div class="quick-grid">
-        <button type="button" class="quick-card red" data-action="stage" data-id="${recStage.id}">
-          <span class="q-ico">${recStage.icon}</span>
-          <strong>${recStage.no} ${esc(recStage.title)}</strong>
-          <span>${esc(recStage.desc)}</span>
-          <span class="go">10문제 타임어택 도전 →</span>
-        </button>
-        <button type="button" class="quick-card blue" data-action="nav-boss">
-          <span class="q-ico">👹</span>
-          <strong>오답 보스전 ${wrongTotal ? `· ${wrongTotal}마리` : '· 격파 완료'}</strong>
-          <span>${wrongTotal ? '틀린 문제만 모아 다시 맞혀야 격파! 보스 HP를 0으로 만들면 오답이 사라져요.' : '지금은 쌓인 오답이 없어요. 퀘스트에서 틀린 문제가 여기에 자동으로 쌓여요.'}</span>
-          <span class="go">보스전 열기 →</span>
-        </button>
-        <button type="button" class="quick-card green" data-action="codex-open" data-id="${recCodex.id}">
-          <span class="q-ico">📖</span>
-          <strong>핵심 도감 회독 ${readCount}/${ENC.length}</strong>
-          <span>${esc(recCodex.title)} — ${esc(recCodex.desc)}. 노션 단권화 원문을 빠짐없이 담았어요.</span>
-          <span class="go">${readCount ? '다음 도감 카드 펼치기 →' : '첫 카드 펼치기 →'}</span>
-        </button>
-      </div>
-
-      <div class="sec-head">
-        <h2>시대별 스테이지 <span class="n">7 STAGES</span></h2>
-        <button type="button" class="more" data-nav="stages">전체 보기 →</button>
-      </div>
-      <div class="stage-list">
-        ${STAGES.map(stageCardHtml).join('')}
+      <div class="home-dash">
+        <div class="dash-main">
+          <div class="sec-head">
+            <h2>시대별 스테이지 <span class="n">7 STAGES</span></h2>
+            <button type="button" class="more" data-nav="stages">전체 보기 →</button>
+          </div>
+          <div class="stage-list stage-grid stage-grid--home">
+            ${STAGES.map(stageCardHtml).join('')}
+          </div>
+        </div>
+        <aside class="dash-side" aria-label="학습 대시보드">
+          <div class="dash-quick">
+            <div class="sec-head">
+              <h2>오늘 바로 할 것 <span class="n">추천</span></h2>
+            </div>
+            <div class="quick-grid">
+              <button type="button" class="quick-card red" data-action="stage" data-id="${recStage.id}">
+                <span class="q-ico">${recStage.icon}</span>
+                <strong>${recStage.no} ${esc(recStage.title)}</strong>
+                <span>${esc(recStage.desc)}</span>
+                <span class="go">10문제 타임어택 도전 →</span>
+              </button>
+              <button type="button" class="quick-card blue" data-action="nav-boss">
+                <span class="q-ico">👹</span>
+                <strong>오답 보스전 ${wrongTotal ? `· ${wrongTotal}마리` : '· 격파 완료'}</strong>
+                <span>${wrongTotal ? '틀린 문제만 모아 다시 맞혀야 격파! 보스 HP를 0으로 만들면 오답이 사라져요.' : '지금은 쌓인 오답이 없어요. 퀘스트에서 틀린 문제가 여기에 자동으로 쌓여요.'}</span>
+                <span class="go">보스전 열기 →</span>
+              </button>
+              <button type="button" class="quick-card green" data-action="codex-open" data-id="${recCodex.id}">
+                <span class="q-ico">📖</span>
+                <strong>핵심 도감 회독 ${readCount}/${ENC.length}</strong>
+                <span>${esc(recCodex.title)} — ${esc(recCodex.desc)}. 노션 단권화 원문을 빠짐없이 담았어요.</span>
+                <span class="go">${readCount ? '다음 도감 카드 펼치기 →' : '첫 카드 펼치기 →'}</span>
+              </button>
+            </div>
+          </div>
+          <div class="dash-card dash-boss ${wrongTotal ? '' : 'is-clear'}">
+            <div class="dash-head">
+              <span class="dash-ico">👹</span>
+              <div><strong>오답 보스 HP</strong><small>틀린 문제 하나가 보스 HP 1</small></div>
+            </div>
+            <div class="dash-hp-row">
+              <div class="dash-hp-track"><div class="dash-hp-fill" style="width:${wrongTotal ? 100 : 0}%"></div></div>
+              <b class="dash-hp-num">${wrongTotal}<small>마리</small></b>
+            </div>
+            <p class="dash-desc">${wrongTotal ? '보스전에서 다시 맞히면 HP가 1씩 줄고 오답이 사라져요.' : '격파할 오답이 없어요. 퀘스트에서 틀린 문제가 여기에 쌓여요.'}</p>
+            <button type="button" class="btn btn-primary btn-sm dash-btn" data-action="nav-boss">👹 ${wrongTotal ? '오답 보스전 열기' : '오답 보스전 보기'} →</button>
+          </div>
+          <div class="dash-card dash-codex">
+            <div class="dash-head">
+              <span class="dash-ico green">📖</span>
+              <div><strong>핵심 도감 회독</strong><small>${readCount} / ${ENC.length}장 읽음</small></div>
+            </div>
+            <div class="dash-hp-row">
+              <div class="dash-hp-track"><div class="dash-hp-fill green" style="width:${readPct}%"></div></div>
+              <b class="dash-hp-num">${readPct}<small>%</small></b>
+            </div>
+            <p class="dash-desc">${readCount >= ENC.length ? '18장 모두 회독 완료! 🏆' : `다음 카드 · ${esc(recCodex.title)}`}</p>
+            <button type="button" class="btn btn-ghost btn-sm dash-btn" data-action="codex-open" data-id="${recCodex.id}">📖 ${readCount ? '이어서 회독하기' : '첫 카드 펼치기'} →</button>
+          </div>
+        </aside>
       </div>
 
       <div class="foot-actions">
@@ -454,6 +502,11 @@
      STAGES + BRIEF
      ========================================================= */
   function renderStagesView() {
+    const dd = ddayInfo();
+    const ddayTxt = dd.days > 0 ? `D-${dd.days}` : (dd.days === 0 ? 'D-DAY' : `D+${-dd.days}`);
+    const wrongTotal = Object.keys(state.wrong).length;
+    const totalTried = STAGES.reduce((a, s) => a + stageProgress(s.id).tried, 0);
+    const totalPct = TOTAL_Q ? Math.round(totalTried / TOTAL_Q * 100) : 0;
     document.getElementById('app').innerHTML = `
       <div class="page-head">
         <div>
@@ -461,9 +514,14 @@
           <h1>7개 시대, 한능검 심화 전 범위</h1>
           <p>각 스테이지에는 ${Math.min(...STAGES.map(s => BY_STAGE[s.id].length))}~${Math.max(...STAGES.map(s => BY_STAGE[s.id].length))}문항이 수록돼 있고, 한 판에 10문제가 출제돼요. 틀린 문제는 자동으로 오답 보스전에 쌓입니다.</p>
         </div>
-        <div class="chip gold">📚 총 ${TOTAL_Q}문항</div>
+        <div class="stage-summary">
+          <span class="chip gold">📚 총 ${TOTAL_Q}문항</span>
+          <span class="chip green">📈 전체 진행률 ${totalPct}%</span>
+          <span class="chip ${wrongTotal ? 'red' : ''}">👹 오답 ${wrongTotal}마리</span>
+          <span class="chip">⏳ ${ddayTxt}</span>
+        </div>
       </div>
-      <div class="stage-list">${STAGES.map(stageCardHtml).join('')}</div>
+      <div class="stage-list stage-grid stage-grid--wide">${STAGES.map(stageCardHtml).join('')}</div>
       <div class="tip-box" style="margin-top:18px">
         <span class="ti">💡</span>
         <div><b>별점 기준</b> — 10문제 중 10개 정답 ★★★ · 8~9개 ★★ · 6~7개 ★ · 5개 이하 ☆. 한 판을 마칠 때마다 최고 기록만 갱신되고, 도감으로 개념을 잡은 뒤 도전하면 훨씬 수월해요.</div>
@@ -532,7 +590,7 @@
     const qs = pickQuestions(stageId, QUEST_LEN);
     return {
       stageId, qids: qs.map(q => q.id), idx: 0, correct: 0, combo: 0, maxCombo: 0,
-      xp: 0, locked: false, timeLeft: TIME_LIMIT, done: false, wrongThisRun: [], startedAt: Date.now()
+      xp: 0, locked: false, timeLeft: TIME_LIMIT, done: false, wrongThisRun: [], results: [], startedAt: Date.now()
     };
   }
   function comboMult(c) { return c >= 6 ? 4 : c >= 4 ? 3 : c >= 2 ? 2 : 1; }
@@ -554,12 +612,12 @@
     if (isBlank) {
       body = `<div class="blank-row">
           <input id="blank-input" class="blank-input" type="text" placeholder="정답을 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="정답 입력">
-          <button type="button" class="btn btn-primary" data-action="submit-blank" id="blank-submit">제출</button>
+          <button type="button" class="btn btn-primary" data-action="submit-blank" id="blank-submit">제출 <kbd class="key-badge">Enter</kbd></button>
         </div>
         ${q.hint ? `<div class="blank-hint">💡 힌트: ${esc(q.hint)}</div>` : ''}`;
     } else {
       body = `<div class="q-choices">${q.choices.map((c, i) =>
-        `<button type="button" class="choice-btn" data-action="choice" data-i="${i}"><span class="o-num">${'①②③④'[i]}</span><span>${esc(c)}</span><span class="mark"></span></button>`
+        `<button type="button" class="choice-btn" data-action="choice" data-i="${i}"><span class="o-num">${'①②③④'[i]}</span><span class="c-text">${esc(c)}</span><span class="mark"></span><kbd class="key-badge" aria-hidden="true">${i + 1}</kbd></button>`
       ).join('')}</div>`;
     }
     return `<div class="qcard" id="qcard">
@@ -614,15 +672,29 @@
     quest.locked = false;
     quest.timeLeft = TIME_LIMIT;
     document.getElementById('app').innerHTML = `
-      <div class="quest-wrap">
-        <div class="quest-top">
-          <button type="button" class="q-back" data-action="quit-quest" data-id="${s.id}">← 나가기</button>
-          <span class="q-stage-tag">${s.icon} STAGE ${s.no} · ${esc(s.title)}</span>
-          ${comboPillHtml()}
-          <span class="q-progress" id="q-progress">${quest.idx + 1} / ${quest.qids.length}</span>
+      <div class="quest-wrap quest-layout">
+        <div class="quest-main">
+          <div class="quest-top">
+            <button type="button" class="q-back" data-action="quit-quest" data-id="${s.id}">← 나가기</button>
+            <span class="q-stage-tag">${s.icon} STAGE ${s.no} · ${esc(s.title)}</span>
+            ${comboPillHtml()}
+            <span class="q-progress" id="q-progress">${quest.idx + 1} / ${quest.qids.length}</span>
+          </div>
+          ${timerRowHtml()}
+          <div id="q-slot">${qcardHtml(q)}</div>
         </div>
-        ${timerRowHtml()}
-        <div id="q-slot">${qcardHtml(q)}</div>
+        <aside class="quest-rail" aria-label="진행 상황과 키보드 안내">
+          <div class="rail-card">
+            <div class="rail-title">⚡ 이번 판 진행 <small>${quest.idx + 1} / ${quest.qids.length}</small></div>
+            <div class="step-dots" id="step-dots">${stepDotsHtml()}</div>
+            <div class="rail-stats">
+              <span>정답 <b id="rail-correct">${quest.correct}</b></span>
+              <span>콤보 <b id="rail-combo">×${comboMult(quest.combo)}</b></span>
+              <span>XP <b id="rail-xp">+${comma(quest.xp)}</b></span>
+            </div>
+          </div>
+          ${keyGuideHtml()}
+        </aside>
       </div>`;
     updateComboPill(quest.combo);
 
@@ -631,6 +703,34 @@
     if (q.type === 'blank') {
       setTimeout(() => { const inp = document.getElementById('blank-input'); if (inp) inp.focus(); }, 60);
     }
+  }
+
+  function stepDotsHtml() {
+    return quest.qids.map((_, i) => {
+      const res = quest.results[i];
+      const cls = res === true ? 'hit' : res === false ? 'miss' : (i === quest.idx ? 'now' : '');
+      return `<span class="step-dot ${cls}" data-step="${i}" title="${i + 1}번 문제">${res === true ? '✓' : res === false ? '✕' : i + 1}</span>`;
+    }).join('');
+  }
+  function paintQuestRail(ok) {
+    const dot = document.querySelector(`.step-dot[data-step="${quest.idx}"]`);
+    if (dot) {
+      dot.classList.remove('now');
+      dot.classList.add(ok ? 'hit' : 'miss');
+      dot.textContent = ok ? '✓' : '✕';
+    }
+    const rc = document.getElementById('rail-correct'); if (rc) rc.textContent = quest.correct;
+    const rm = document.getElementById('rail-combo'); if (rm) rm.textContent = '×' + comboMult(quest.combo);
+    const rx = document.getElementById('rail-xp'); if (rx) rx.textContent = '+' + comma(quest.xp);
+  }
+  function keyGuideHtml() {
+    return `<div class="rail-card keys-card">
+      <div class="rail-title">⌨️ 키보드 단축키</div>
+      <div class="key-row"><span class="keycaps"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></span><span>선택지 번호로 바로 답하기</span></div>
+      <div class="key-row"><span class="keycaps"><kbd>Enter</kbd></span><span>빈칸 제출 · 다음 문제로</span></div>
+      <div class="key-row"><span class="keycaps"><kbd>Space</kbd></span><span>해설 확인 후 다음 문제로</span></div>
+      <p class="key-note">빈칸 문제는 입력창에 커서가 자동으로 놓여요. 마우스 없이 키보드만으로 한 판을 끝낼 수 있어요.</p>
+    </div>`;
   }
 
   function lockUI(q, selected, ok) {
@@ -656,7 +756,7 @@
       <div class="ans-line">정답 <b>${esc(ans)}</b>${(!ok && given) ? ` <span style="color:var(--red-deep)">· 내 답: ${esc(given)}</span>` : ''}</div>
       <div class="key-line"><span class="kl-ico">🔑</span><span>${esc(q.keys || '')}</span></div>
       <p>${esc(q.explain)}</p>
-      <div class="next-row"><button type="button" class="btn btn-primary" data-action="next" id="next-btn">${nextLabel} →</button></div>
+      <div class="next-row"><button type="button" class="btn btn-primary" data-action="next" id="next-btn">${nextLabel} → <kbd class="key-badge">Enter</kbd></button></div>
     </div>`;
   }
 
@@ -682,6 +782,7 @@
     lockUI(q, selected, ok);
 
     recordAnswer(q, ok);
+    quest.results[quest.idx] = ok;
     let gained = 0;
     if (ok) {
       quest.correct++;
@@ -704,6 +805,7 @@
     }
     save();
     updateComboPill(quest.combo);
+    paintQuestRail(ok);
 
     const nextLabel = quest.idx + 1 >= quest.qids.length ? '결과 보기' : '다음 문제';
     const slot = document.getElementById('explain-slot');
@@ -807,31 +909,46 @@
     boss.locked = false;
     boss.timeLeft = TIME_LIMIT;
     const hpPct = Math.round(boss.hp / boss.maxHp * 100);
+    const heartsHtml = Array.from({ length: boss.maxHearts }, (_, i) => `<span class="${i < boss.hearts ? '' : 'lost'}">❤️</span>`).join('');
     app.innerHTML = `
-      <div class="quest-wrap">
-        <div class="quest-top">
-          <button type="button" class="q-back" data-action="nav-stages">← 스테이지</button>
-          <span class="q-stage-tag">👹 오답 보스전 · 약점 복습</span>
-          ${comboPillHtml()}
-          <span class="q-progress" id="q-progress">남은 오답 ${boss.hp}마리</span>
+      <div class="quest-wrap quest-layout boss-layout">
+        <div class="quest-main">
+          <div class="quest-top">
+            <button type="button" class="q-back" data-action="nav-stages">← 스테이지</button>
+            <span class="q-stage-tag">👹 오답 보스전 · 약점 복습</span>
+            ${comboPillHtml()}
+            <span class="q-progress" id="q-progress">남은 오답 ${boss.hp}마리</span>
+          </div>
+
+          <section class="boss-stage" id="boss-stage" aria-label="오답 보스">
+            <div class="boss-top">
+              <div class="boss-avatar" id="boss-avatar">👹</div>
+              <div class="boss-name">오답 도깨비 <small>틀린 문제를 먹고 자란다 · 맞혀야 격파!</small></div>
+              <div class="boss-hearts" id="boss-hearts" aria-label="남은 하트">${heartsHtml}</div>
+            </div>
+            <div class="boss-hp-row">
+              <span class="boss-hp-label">BOSS HP</span>
+              <div class="boss-hp-track"><div class="boss-hp-fill" id="boss-hp-fill" style="width:${hpPct}%"></div></div>
+              <span class="boss-hp-num" id="boss-hp-num">${boss.hp} / ${boss.maxHp}</span>
+            </div>
+          </section>
+
+          ${timerRowHtml()}
+          <div id="q-slot">${qcardHtml(q)}</div>
+          <p class="boss-note">💡 정답을 맞히면 보스 HP가 1 줄고 그 오답이 사라져요. 틀리면 하트가 1개 줄고 문제가 뒤로 다시 돌아와요.</p>
         </div>
-
-        <section class="boss-stage" id="boss-stage" aria-label="오답 보스">
-          <div class="boss-top">
-            <div class="boss-avatar" id="boss-avatar">👹</div>
-            <div class="boss-name">오답 도깨비 <small>틀린 문제를 먹고 자란다 · 맞혀야 격파!</small></div>
-            <div class="boss-hearts" id="boss-hearts" aria-label="남은 하트">${Array.from({ length: boss.maxHearts }, (_, i) => `<span class="${i < boss.hearts ? '' : 'lost'}">❤️</span>`).join('')}</div>
+        <aside class="quest-rail" aria-label="보스 현황과 키보드 안내">
+          <div class="rail-card">
+            <div class="rail-title">👹 보스 현황 <small>오답 도깨비</small></div>
+            <div class="rail-hearts" id="rail-hearts">${heartsHtml}</div>
+            <div class="rail-stats">
+              <span>남은 HP <b id="rail-hp">${boss.hp} / ${boss.maxHp}</b></span>
+              <span>격파 <b id="rail-cleared">${boss.cleared}</b></span>
+            </div>
+            <div class="rail-xp-row">획득 XP <b id="rail-bxp">+${comma(boss.xp)}</b> · 최고 콤보 <b>${boss.maxCombo}</b></div>
           </div>
-          <div class="boss-hp-row">
-            <span class="boss-hp-label">BOSS HP</span>
-            <div class="boss-hp-track"><div class="boss-hp-fill" id="boss-hp-fill" style="width:${hpPct}%"></div></div>
-            <span class="boss-hp-num" id="boss-hp-num">${boss.hp} / ${boss.maxHp}</span>
-          </div>
-        </section>
-
-        ${timerRowHtml()}
-        <div id="q-slot">${qcardHtml(q)}</div>
-        <p class="boss-note">💡 정답을 맞히면 보스 HP가 1 줄고 그 오답이 사라져요. 틀리면 하트가 1개 줄고 문제가 뒤로 다시 돌아와요.</p>
+          ${keyGuideHtml()}
+        </aside>
       </div>`;
 
     updateComboPill(boss.combo);
@@ -897,6 +1014,11 @@
     }
     save();
     updateComboPill(boss.combo);
+    const railHearts = document.getElementById('rail-hearts');
+    if (railHearts) railHearts.innerHTML = Array.from({ length: boss.maxHearts }, (_, i) => `<span class="${i < boss.hearts ? '' : 'lost'}">❤️</span>`).join('');
+    const railHp = document.getElementById('rail-hp'); if (railHp) railHp.textContent = `${boss.hp} / ${boss.maxHp}`;
+    const railCl = document.getElementById('rail-cleared'); if (railCl) railCl.textContent = boss.cleared;
+    const railXp = document.getElementById('rail-bxp'); if (railXp) railXp.textContent = '+' + comma(boss.xp);
 
     let nextLabel = '다음 문제';
     if (boss.hp <= 0) nextLabel = '보스 격파!';
@@ -980,6 +1102,7 @@
     if (!match || match.stageId !== matchStage || !match.running && !match.result) {
       // 시작 전 화면
       app.innerHTML = `
+      <div class="match-wrap">
         <div class="page-head">
           <div>
             <span class="eyebrow">MINI CHALLENGE</span>
@@ -1001,12 +1124,13 @@
             <button type="button" class="btn btn-ghost" data-nav="codex">📖 도감 보고 오기</button>
           </div>
           <p class="boss-note" style="text-align:left; margin-top:14px">🏅 이 단원 최고 기록: ${best ? `<b>${best.bestTime}초</b> (${best.mistakes}회 실수)` : '아직 기록 없음'}</p>
-        </div>`;
+        </div>
+      </div>`;
       return;
     }
 
     app.innerHTML = `
-      <div class="quest-wrap">
+      <div class="quest-wrap match-wrap">
         <div class="quest-top">
           <button type="button" class="q-back" data-action="match-exit">← 나가기</button>
           <span class="q-stage-tag">🎴 짝짓기 · ${s.icon} STAGE ${s.no}</span>
@@ -1136,23 +1260,70 @@
   let codexQuery = '';
   let codexPart = '전체';
   let codexSearchCache = {};
+  let codexActive = null;
 
   function encPlain(c) {
     if (!codexSearchCache[c.id]) codexSearchCache[c.id] = (c.title + ' ' + c.desc + ' ' + c.html.replace(/<[^>]+>/g, ' ')).toLowerCase();
     return codexSearchCache[c.id];
   }
+  function codexFiltered() {
+    const q = codexQuery.trim().toLowerCase();
+    return ENC.filter(c => (codexPart === '전체' || c.part === codexPart) && (!q || encPlain(c).includes(q)));
+  }
+  function partBadgeCls(part) { return part === '기초' ? '' : (part === '부록' ? 'appx' : 'unit'); }
+
   function renderCodexView() {
     const parts = ['전체', ...Array.from(new Set(ENC.map(c => c.part)))];
     const readCount = ENC.filter(c => state.codex[c.id]).length;
-    document.getElementById('app').innerHTML = `
-      <div class="page-head">
+    if (!codexActive || !ENC.some(c => c.id === codexActive)) codexActive = ENC[0].id;
+    const desktop = isDesktopView();
+    if (!desktop) codexOpen.add(codexActive);
+    const headHtml = `<div class="page-head">
         <div>
           <span class="eyebrow">ENCYCLOPEDIA · 회독 모드</span>
           <h1>한국사 핵심 도감 📖</h1>
-          <p>노션 <b>[2027 한능검 심화] 전체 범위 단권화</b> 원문을 빠짐없이 담았어요. 문제 풀기 전 개념 잡기, 문제 푼 뒤 빈틈 메우기 모두 여기서 끝내요.</p>
+          <p>노션 <b>[2027 한능검 심화] 전체 범위 단권화</b> 원문을 빠짐없이 담았어요. ${desktop ? '왼쪽 목차에서 단원을 고르면 오른쪽 본문이 한 번에 바뀌어요.' : '문제 풀기 전 개념 잡기, 문제 푼 뒤 빈틈 메우기 모두 여기서 끝내요.'}</p>
         </div>
         <div class="chip gold">📖 ${ENC.length}장 · 원문 전수 반영</div>
-      </div>
+      </div>`;
+    const tipHtml = `<div class="tip-box" style="margin-top:16px">
+        <span class="ti">🧭</span>
+        <div><b>지민 님 4단계 회독법</b> — ① 연표(기초 카드)를 소리 내어 3번 읽기 → ② 단원 카드를 정독하며 표는 통째로 눈으로 외우기 → ③ <b>⚠️ 기출 함정</b>과 <b>💡 쉬운 설명</b>만 따로 모아 보기 → ④ 도감을 다 읽고 해당 스테이지 퀘스트 + 오답 보스전으로 인출 점검. 카드의 <b>읽음</b> 표시로 회독 진행률을 쌓아 보세요.</div>
+      </div>`;
+    const progressPct = Math.round(readCount / ENC.length * 100);
+
+    if (desktop) {
+      document.getElementById('app').innerHTML = `
+        ${headHtml}
+        <div class="codex-layout" id="codex-layout">
+          <aside class="codex-side">
+            <div class="codex-search">
+              <span class="si">🔎</span>
+              <input type="search" id="codex-q" placeholder="키워드 검색 (예: 대동법, 무신정변…)" value="${esc(codexQuery)}" aria-label="도감 검색">
+            </div>
+            <div class="codex-progress" aria-label="도감 회독 진행률">
+              <span id="codex-progress-txt">회독 ${readCount} / ${ENC.length}</span>
+              <div class="cp-bar"><div class="cp-fill" id="codex-progress-fill" style="width:${progressPct}%"></div></div>
+            </div>
+            <div class="codex-parts" id="codex-parts">
+              ${parts.map(p => `<button type="button" class="part-chip ${p === codexPart ? 'active' : ''}" data-action="codex-part" data-part="${esc(p)}">${esc(p)}</button>`).join('')}
+            </div>
+            <div class="codex-search-info" id="codex-search-info"></div>
+            <nav class="codex-toc" id="codex-toc" aria-label="도감 목차"></nav>
+            <div class="codex-side-foot">
+              <a href="https://app.notion.com/p/2027-82-433da987170a81b98f2ee8ff6210f71c" target="_blank" rel="noopener">🗂️ 노션 원문 페이지</a>
+              <span>📌 노션 단권화 원문을 구조 그대로 옮겼습니다 · 총 ${ENC.length}장</span>
+            </div>
+          </aside>
+          <section class="codex-main" id="codex-main" aria-live="polite"></section>
+        </div>
+        ${tipHtml}`;
+      renderCodexTOC();
+      return;
+    }
+
+    document.getElementById('app').innerHTML = `
+      ${headHtml}
       <div class="codex-tools">
         <div class="codex-search">
           <span class="si">🔎</span>
@@ -1160,17 +1331,14 @@
         </div>
         <div class="codex-progress" aria-label="도감 회독 진행률">
           <span id="codex-progress-txt">회독 ${readCount} / ${ENC.length}</span>
-          <div class="cp-bar"><div class="cp-fill" id="codex-progress-fill" style="width:${Math.round(readCount / ENC.length * 100)}%"></div></div>
+          <div class="cp-bar"><div class="cp-fill" id="codex-progress-fill" style="width:${progressPct}%"></div></div>
         </div>
       </div>
       <div class="codex-parts" id="codex-parts">
         ${parts.map(p => `<button type="button" class="part-chip ${p === codexPart ? 'active' : ''}" data-action="codex-part" data-part="${esc(p)}">${esc(p === '전체' ? '전체' : p)}</button>`).join('')}
       </div>
       <div class="codex-list" id="codex-list"></div>
-      <div class="tip-box" style="margin-top:16px">
-        <span class="ti">🧭</span>
-        <div><b>지민 님 4단계 회독법</b> — ① 연표(기초 카드)를 소리 내어 3번 읽기 → ② 단원 카드를 정독하며 표는 통째로 눈으로 외우기 → ③ <b>⚠️ 기출 함정</b>과 <b>💡 쉬운 설명</b>만 따로 모아 보기 → ④ 도감을 다 읽고 해당 스테이지 퀘스트 + 오답 보스전으로 인출 점검. 카드의 <b>읽음</b> 표시로 회독 진행률을 쌓아 보세요.</div>
-      </div>
+      ${tipHtml}
       <div class="foot-actions" style="margin-top:16px">
         <div>📌 도감 내용은 노션 단권화 페이지 원문을 구조 그대로 옮겼습니다 · 총 ${ENC.length}장</div>
         <div class="btn-row">
@@ -1179,6 +1347,67 @@
         </div>
       </div>`;
     renderCodexList();
+  }
+
+  function renderCodexTOC() {
+    const toc = document.getElementById('codex-toc');
+    const main = document.getElementById('codex-main');
+    if (!toc || !main) return;
+    const list = codexFiltered();
+    const infoEl = document.getElementById('codex-search-info');
+    if (infoEl) infoEl.textContent = codexQuery.trim() ? `🔎 '${codexQuery.trim()}' 검색 결과 ${list.length}장` : '';
+    if (!list.length) {
+      toc.innerHTML = `<div class="codex-empty small">조건에 맞는 단원이 없어요.</div>`;
+      main.innerHTML = `<div class="codex-empty">🔎 "${esc(codexQuery)}"에 해당하는 도감 내용을 찾지 못했어요. 다른 키워드(예: 1987, 신문왕, 대동법)로 검색해 보세요.</div>`;
+      return;
+    }
+    if (!list.some(c => c.id === codexActive)) codexActive = list[0].id;
+    toc.innerHTML = list.map(c => {
+      const read = !!state.codex[c.id];
+      return `<button type="button" class="toc-item ${c.id === codexActive ? 'active' : ''}" data-action="codex-select" data-id="${c.id}" aria-current="${c.id === codexActive ? 'true' : 'false'}">
+        <span class="toc-badge ${partBadgeCls(c.part)}">${esc(c.part)}</span>
+        <span class="toc-body">
+          <span class="toc-title">${esc(c.title)}</span>
+          <span class="toc-desc">${esc(c.desc)}</span>
+        </span>
+        <span class="toc-read ${read ? 'on' : ''}" aria-hidden="true">${read ? '✓' : ''}</span>
+      </button>`;
+    }).join('');
+    renderCodexMain(list);
+  }
+
+  function renderCodexMain(list) {
+    const main = document.getElementById('codex-main');
+    if (!main) return;
+    const c = ENC.find(x => x.id === codexActive);
+    if (!c) return;
+    const read = !!state.codex[c.id];
+    const listNow = list || codexFiltered();
+    const idx = listNow.findIndex(x => x.id === c.id);
+    const prev = idx > 0 ? listNow[idx - 1] : null;
+    const next = (idx >= 0 && idx < listNow.length - 1) ? listNow[idx + 1] : null;
+    const stageInfo = c.stage ? STAGES.find(s => s.id === c.stage) : null;
+    main.innerHTML = `
+      <article class="enc-reader" data-card="${c.id}">
+        <header class="reader-head">
+          <div class="reader-meta">
+            <span class="enc-badge ${partBadgeCls(c.part)}">${esc(c.part)}</span>
+            ${c.stage ? `<span class="chip gold">STAGE ${String(c.stage).padStart(2, '0')}${stageInfo ? ' · ' + esc(stageInfo.title) : ''}</span>` : ''}
+            ${c.stage ? `<button type="button" class="btn btn-accent btn-sm reader-quest-btn" data-action="start-quest" data-id="${c.stage}">⚔️ 이 단원 퀘스트 도전</button>` : ''}
+          </div>
+          <div class="reader-title-row">
+            <h1 class="reader-title">${esc(c.title)}</h1>
+            <button type="button" class="enc-check ${read ? 'on' : ''}" data-action="codex-read" data-id="${c.id}" aria-pressed="${read}">${read ? '✓ 읽음' : '읽음 표시'}</button>
+          </div>
+          <p class="reader-desc">${esc(c.desc)}</p>
+        </header>
+        <div class="reader-body">${c.html}</div>
+        <footer class="reader-foot">
+          <button type="button" class="btn btn-ghost btn-sm" data-action="codex-select" data-id="${prev ? prev.id : ''}" ${prev ? '' : 'disabled'}>← ${prev ? esc(prev.title) : '이전 단원 없음'}</button>
+          <span class="reader-pos">${idx + 1} / ${listNow.length}</span>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="codex-select" data-id="${next ? next.id : ''}" ${next ? '' : 'disabled'}>${next ? esc(next.title) : '다음 단원 없음'} →</button>
+        </footer>
+      </article>`;
   }
 
   function renderCodexList() {
@@ -1239,6 +1468,8 @@
     const fill = document.getElementById('codex-progress-fill');
     if (txt) txt.textContent = `회독 ${readCount} / ${ENC.length}`;
     if (fill) fill.style.width = Math.round(readCount / ENC.length * 100) + '%';
+    const tocItem = document.querySelector(`.toc-item[data-id="${id}"] .toc-read`);
+    if (tocItem) { tocItem.classList.toggle('on', now); tocItem.textContent = now ? '✓' : ''; }
   }
 
   /* =========================================================
@@ -1286,9 +1517,29 @@
       case 'match-left': matchClick('left', Number(pair)); break;
       case 'match-right': matchClick('right', Number(pair)); break;
       case 'codex-open': go('codex/' + id); break;
+      case 'codex-select': {
+        const nid = el.getAttribute('data-id');
+        if (!nid || !ENC.some(c => c.id === nid)) break;
+        codexActive = nid;
+        codexOpen.add(nid);
+        if (isDesktopView()) {
+          renderCodexTOC();
+          const lay = document.getElementById('codex-layout');
+          if (lay && lay.scrollIntoView) lay.scrollIntoView({ block: 'start' });
+          try { history.replaceState(null, '', '#/codex/' + nid); } catch (err) {}
+        } else {
+          go('codex/' + nid);
+        }
+        break;
+      }
       case 'codex-toggle': toggleCodex(id); break;
       case 'codex-read': toggleCodexRead(id); break;
-      case 'codex-part': codexPart = el.getAttribute('data-part'); $$('.part-chip').forEach(b => b.classList.toggle('active', b.getAttribute('data-part') === codexPart)); renderCodexList(); break;
+      case 'codex-part': {
+        codexPart = el.getAttribute('data-part');
+        $$('.part-chip').forEach(b => b.classList.toggle('active', b.getAttribute('data-part') === codexPart));
+        if (isDesktopView()) renderCodexTOC(); else renderCodexList();
+        break;
+      }
       case 'codex-openall': {
         const allOpen = ENC.every(c => codexOpen.has(c.id));
         if (allOpen) codexOpen.clear(); else ENC.forEach(c => codexOpen.add(c.id));
@@ -1299,7 +1550,7 @@
       case 'reset-cancel': closeModal(); break;
       case 'reset-cancel-backdrop': if (e.target === el) closeModal(); break;
       case 'reset-confirm': {
-        state = defaultState(); save(); closeModal(); codexOpen = new Set(); quest = null; boss = null; match = null;
+        state = defaultState(); save(); closeModal(); codexOpen = new Set(); codexActive = null; quest = null; boss = null; match = null;
         toast('기록을 초기화했습니다'); go('home'); if (parseHash().view === 'home') renderHome();
         break;
       }
@@ -1310,11 +1561,12 @@
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'codex-q') {
       codexQuery = e.target.value;
-      renderCodexList();
+      if (isDesktopView()) renderCodexTOC(); else renderCodexList();
     }
   });
 
   document.addEventListener('keydown', function (e) {
+    if (e.repeat) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') {
       if (e.key === 'Enter' && e.target.id === 'blank-input') {
@@ -1329,6 +1581,7 @@
     if (inQuest || inBoss) {
       const q = inQuest ? ALL[quest.qids[quest.idx]] : ALL[boss.queue[0]];
       if (q && q.type === 'choice' && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
         const i = Number(e.key) - 1;
         if (inQuest) handleAnswer(i, false); else handleBossAnswer(i, false);
         return;
@@ -1336,7 +1589,11 @@
     }
     if (e.key === 'Enter' || e.key === ' ') {
       const nb = document.getElementById('next-btn');
-      if (nb) { e.preventDefault(); nb.click(); }
+      if (nb) {
+        if (document.activeElement === nb) return; // 버튼에 포커스가 있으면 기본 클릭이 처리
+        e.preventDefault();
+        nb.click();
+      }
     }
   });
 
@@ -1367,6 +1624,14 @@
   window.addEventListener('hashchange', route);
   window.addEventListener('DOMContentLoaded', boot);
   if (document.readyState !== 'loading') boot();
+
+  // PC ↔ 모바일 폭 전환 시 도감 레이아웃(2단 ↔ 아코디언)을 다시 그린다
+  const mqDesktop = window.matchMedia('(min-width: 1000px)');
+  function onViewportModeChange() {
+    if (booted && parseHash().view === 'codex') renderCodexView();
+  }
+  if (mqDesktop.addEventListener) mqDesktop.addEventListener('change', onViewportModeChange);
+  else if (mqDesktop.addListener) mqDesktop.addListener(onViewportModeChange);
 
   // QA·디버그용 최소 핸들 (읽기 전용 정보)
   window.KHQ = {
