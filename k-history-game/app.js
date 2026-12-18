@@ -11,6 +11,7 @@
   const ENC = window.ENCYCLOPEDIA || [];
   const MATCH = window.MATCHING || {};
   const EXAM_DATE = window.EXAM_DATE || '2027-02-13T10:30:00+09:00';
+  const FACTS = window.THEORY || [];
 
   const ALL = {};
   const BY_STAGE = {};
@@ -44,7 +45,9 @@
     return {
       v: 1, xp: 0, totalSolved: 0, totalCorrect: 0,
       stages: {}, wrong: {}, daily: {}, mini: {}, codex: {}, codexReward: {},
-      qstats: {}, sound: true, createdAt: Date.now()
+      qstats: {}, sound: true, createdAt: Date.now(),
+      random: { len: 10, full: false, best: {}, runs: {} },
+      genSpecs: {}, lastRun: {}, lastFacts: {}
     };
   }
   function loadState() {
@@ -56,6 +59,21 @@
     } catch (e) { return defaultState(); }
   }
   let state = loadState();
+  function ensureState() {
+    if (!state.random || typeof state.random !== 'object') state.random = { len: 10, full: false, best: {}, runs: {} };
+    const r = state.random;
+    if ([10, 25, 50].indexOf(Number(r.len)) < 0) r.len = 10;else r.len = Number(r.len);
+    r.full = !!r.full;
+    if (!r.best || typeof r.best !== 'object') r.best = {};
+    if (!r.runs || typeof r.runs !== 'object') r.runs = {};
+    if (!state.genSpecs || typeof state.genSpecs !== 'object') state.genSpecs = {};
+    if (!state.lastRun || typeof state.lastRun !== 'object') state.lastRun = {};
+    if (!state.lastFacts || typeof state.lastFacts !== 'object') state.lastFacts = {};
+    if (!state.wrong || typeof state.wrong !== 'object') state.wrong = {};
+    if (!state.qstats || typeof state.qstats !== 'object') state.qstats = {};
+    return state;
+  }
+  function randomPrefs() { ensureState(); return state.random; }
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
     updateBadge();
@@ -170,6 +188,164 @@
     state.qstats[q.id] = qs;
   }
 
+  /* =========================================================
+     이론 변형 문제 — 도감(theory.js) 이론 안에서만 만든다
+     ========================================================= */
+  const FACT = {};
+  FACTS.forEach(f => { FACT[f.id] = f; });
+  const GENQ = {};
+  const CAT_NOUN = { '시대': '시대', '인물': '인물', '사건': '사건', '제도': '제도', '문화유산': '문화유산', '나라·단체': '나라·단체' };
+  /* 받침에 맞춰 조사를 고른다 (시대과 → 시대와) */
+  function josa(word, withJong, withoutJong) {
+    const w = String(word || '').trim();
+    const ch = w.charCodeAt(w.length - 1);
+    if (ch >= 0xAC00 && ch <= 0xD7A3) return w + ((ch - 0xAC00) % 28 ? withJong : withoutJong);
+    return w + withJong;
+  }
+
+  function srcLabelOf(srcId) {
+    const c = ENC.find(x => x.id === srcId);
+    if (!c) return '핵심 도감';
+    const t = c.title || '';
+    const m = t.match(/[가-힣ⅠⅡⅢⅣⅤⅥⅦⅧⅨ]/);
+    return (m ? t.slice(t.indexOf(m[0])) : t).trim();
+  }
+  function hash36(str) {
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  /* 오답 선지는 같은 분류에서만 고른다 — 같은 단원 우선, 모자라면 같은 분류의 다른 단원 */
+  function variantPool(f, need) {
+    const same = shuffle(FACTS.filter(x => x.id !== f.id && x.cat === f.cat && x.stage === f.stage));
+    const cat = shuffle(FACTS.filter(x => x.id !== f.id && x.cat === f.cat && x.stage !== f.stage));
+    return same.concat(cat).slice(0, need);
+  }
+
+  /* spec → 문제 객체. 저장된 spec 만으로 언제든 똑같이 되살릴 수 있게 만든다(오답 보스전·재방문 대비) */
+  function buildFromSpec(id, spec) {
+    if (!spec || !FACT[spec.f]) return null;
+    const f = FACT[spec.f];
+    const label = srcLabelOf(f.src);
+    const base = { id, stage: f.stage, gen: true, catLabel: f.cat, srcLabel: label, keys: `${f.term} · 도감 ${label}` };
+    const opts = (spec.o || []).map(x => FACT[x]).filter(Boolean);
+
+    if (spec.d === 'pair') {
+      // 4개의 (용어 — 설명) 짝 중 하나만 어긋나게 만든 "옳지 않은 것" 유형
+      if (spec.o.length !== 4) return null;
+      const choices = spec.o.map(pair => {
+        const t = FACT[pair[0]], d = FACT[pair[1]];
+        return `${t.term} — ${d.desc}`;
+      });
+      let wrongIdx = -1;
+      spec.o.forEach((pair, i) => { if (pair[0] !== pair[1]) wrongIdx = i; });
+      if (wrongIdx < 0) return null;
+      const wt = FACT[spec.o[wrongIdx][0]], wd = FACT[spec.o[wrongIdx][1]];
+      return Object.assign(base, {
+        type: 'choice',
+        prompt: `다음 ${josa(CAT_NOUN[f.cat] || '항목', '과', '와')} 설명의 연결이 옳지 않은 것은?`,
+        passage: '', choices,
+        answer: wrongIdx,
+        explain: `‘${wt.term}’에 ‘${wd.desc}’가 어울리지 않는다. 그 설명은 ‘${wd.term}’에 해당한다.`
+      });
+    }
+    if (opts.length < 4) return null;
+    const a = Number(spec.a) >= 0 ? Number(spec.a) : 0;
+    if (spec.d === 'desc2term') {
+      return Object.assign(base, {
+        type: 'choice', prompt: '다음 설명에 해당하는 것은?', passage: f.desc,
+        choices: opts.map(o => o.term), answer: a,
+        explain: `정답은 ‘${f.term}’. ${f.desc}.`
+      });
+    }
+    if (spec.d === 'term2desc') {
+      return Object.assign(base, {
+        type: 'choice', prompt: `다음 중 ‘${f.term}’에 대한 설명으로 옳은 것은?`, passage: '',
+        choices: opts.map(o => o.desc), answer: a,
+        explain: `‘${f.term}’ — ${f.desc}.`
+      });
+    }
+    if (spec.d === 'blank' || spec.d === 'blankT') {
+      if (!f.fact || f.fact.indexOf(f.term) < 0) return null;
+      const sentence = f.fact.replace(f.term, '(  )');
+      if (spec.d === 'blankT') {
+        return Object.assign(base, {
+          type: 'blank', prompt: sentence, answers: [f.term],
+          hint: `${f.term.length}글자 · ${CAT_NOUN[f.cat] || '핵심 키워드'}`,
+          explain: `빈칸은 ‘${f.term}’. ${f.desc}.`
+        });
+      }
+      return Object.assign(base, {
+        type: 'choice', prompt: '빈칸에 들어갈 말로 옳은 것은?', passage: sentence,
+        choices: opts.map(o => o.term), answer: a,
+        explain: `빈칸은 ‘${f.term}’. ${f.desc}.`
+      });
+    }
+    return null;
+  }
+
+  /* 변형 문제 1개 생성 + ALL 등록 + spec 저장 */
+  function makeVariant(dir, f) {
+    const need = dir === 'pair' ? 5 : 3;
+    const pool = variantPool(f, need);
+    if (pool.length < need) return null;
+    let spec;
+    if (dir === 'pair') {
+      const three = pool.slice(0, 3).map(x => [x.id, x.id]);
+      // 어긋난 짝: 4번째 항목의 용어 + 보기에 나오지 않는 5번째 항목의 설명
+      const termFact = pool[3];
+      const descFact = pool[4];
+      const pairs = shuffle(three.concat([[termFact.id, descFact.id]]));
+      spec = { d: 'pair', f: f.id, o: pairs };
+    } else {
+      const order = shuffle([f].concat(pool.slice(0, 3)));
+      spec = { d: dir, f: f.id, o: order.map(x => x.id), a: order.indexOf(f) };
+    }
+    const key = 'g' + hash36(spec.d + '|' + spec.f + '|' + JSON.stringify(spec.o) + '|' + (spec.a | 0));
+    let q = GENQ[key] || ALL[key];
+    if (!q) { q = buildFromSpec(key, spec); if (!q) return null; }
+    GENQ[key] = q; ALL[key] = q;
+    state.genSpecs[key] = spec;
+    return key;
+  }
+
+  /* 한 판에 넣을 변형 문제 묶음 (같은 사실이 한 판에 두 번 나오지 않게) */
+  function makeVariants(count, stageId, avoidFacts) {
+    if (count <= 0) return [];
+    const avoid = new Set(avoidFacts || []);
+    const all = shuffle(FACTS.filter(f => !stageId || f.stage === Number(stageId)));
+    const fresh = all.filter(f => !avoid.has(f.id));
+    const ordered = fresh.concat(all.filter(f => avoid.has(f.id)));
+    const out = [], used = new Set();
+    for (let i = 0; i < ordered.length && out.length < count; i++) {
+      const f = ordered[i];
+      if (used.has(f.id)) continue;
+      const dirs = shuffle(['desc2term', 'term2desc', 'pair'].concat(
+        (f.fact && f.fact.indexOf(f.term) >= 0) ? ['blank', 'blankT'] : []));
+      let id = null;
+      for (let d = 0; d < dirs.length && !id; d++) id = makeVariant(dirs[d], f);
+      if (!id) continue;
+      used.add(f.id);
+      out.push({ id, fact: f.id });
+    }
+    return out;
+  }
+
+  function pruneGenSpecs() {
+    const ids = Object.keys(state.genSpecs);
+    if (ids.length <= 260) return;
+    const keepWrong = ids.filter(id => state.wrong[id]);
+    const rest = ids.filter(id => !state.wrong[id]).slice(-120);
+    const keep = new Set(keepWrong.concat(rest));
+    ids.forEach(id => { if (!keep.has(id)) delete state.genSpecs[id]; });
+  }
+  function rebuildGenSpecs() {
+    Object.keys(state.genSpecs).forEach(id => {
+      const q = buildFromSpec(id, state.genSpecs[id]);
+      if (q) { ALL[id] = q; GENQ[id] = q; }
+    });
+  }
+
   /* ---------------- sound ---------------- */
   let audioCtx = null;
   function playSound(type) {
@@ -226,7 +402,7 @@
     return { view: parts[0] || 'home', param: parts[1] ? decodeURIComponent(parts[1]) : null };
   }
   function go(path) { location.hash = '#/' + path; }
-  const VALID = ['home', 'stages', 'stage', 'quest', 'boss', 'match', 'codex'];
+  const VALID = ['home', 'stages', 'stage', 'quest', 'boss', 'match', 'codex', 'random'];
   function updateNav(view) {
     let active = view;
     if (view === 'stage' || view === 'quest') active = 'stages';
@@ -265,9 +441,15 @@
     const app = document.getElementById('app');
 
     if (view === 'quest') {
+      if (param === 'random') {
+        if (!quest || quest.mode !== 'random' || quest.done) quest = newRandomQuest();
+        renderQuestView();
+        window.scrollTo(0, 0);
+        return;
+      }
       const sid = Number(param);
       if (!BY_STAGE[sid] || !BY_STAGE[sid].length) { go('stages'); return; }
-      if (!quest || quest.stageId !== sid || quest.done) quest = newQuest(sid);
+      if (!quest || quest.stageId !== sid || quest.mode === 'random' || quest.done) quest = newQuest(sid);
       renderQuestView();
       window.scrollTo(0, 0);
       return;
@@ -312,6 +494,8 @@
 
     if (view === 'stages') { renderStagesView(); window.scrollTo(0, 0); return; }
 
+    if (view === 'random') { renderRandomBrief(); window.scrollTo(0, 0); return; }
+
     renderHome();
     window.scrollTo(0, 0);
   }
@@ -328,6 +512,7 @@
     const st = stageStat(s.id);
     const wc = wrongCount(s.id);
     const pr = stageProgress(s.id);
+    const cleared = pr.total > 0 && pr.tried >= pr.total;
     return `<button type="button" class="stage-card" style="--tone:${s.tone}" data-action="stage" data-id="${s.id}">
       <span class="stage-no">
         <span class="ico">${s.icon}</span>
@@ -343,6 +528,7 @@
         </span>
         <span class="stage-meta">
           <span class="chip">📚 ${BY_STAGE[s.id].length}문항</span>
+          ${cleared ? `<span class="chip rand">🎲 무한 랜덤 복습</span>` : ''}
           ${st.runs ? `<span class="chip gold">최고 ${st.best}/${QUEST_LEN}</span>` : ''}
           ${wc ? `<span class="chip red">👹 오답 ${wc}</span>` : ''}
         </span>
@@ -350,7 +536,7 @@
       <span class="stage-side">
         ${starsHtml(st.stars)}
         <span class="best">${st.runs ? `${st.runs}회 도전` : '첫 도전을 기다리는 중'}</span>
-        <span class="go-arrow">도전하기 →</span>
+        <span class="go-arrow">${cleared ? '🎲 랜덤 복습 →' : '도전하기 →'}</span>
       </span>
     </button>`;
   }
@@ -379,11 +565,13 @@
             <div class="hero-pills">
               <span class="hero-pill">📚 <b>${TOTAL_Q}</b>문항 수록</span>
               <span class="hero-pill">⚔️ 7개 시대 스테이지</span>
+              <span class="hero-pill">🎲 전 범위 랜덤 챌린지</span>
               <span class="hero-pill">👹 오답 보스전</span>
               <span class="hero-pill">📖 도감 ${ENC.length}장</span>
             </div>
             <div class="btn-row">
               <button type="button" class="btn btn-accent btn-lg" data-action="stage" data-id="${recStage.id}">⚔️ ${recStage.no} 스테이지 도전</button>
+              <button type="button" class="btn btn-rand btn-lg" data-nav="random">🎲 전 범위 랜덤 챌린지</button>
               ${wrongTotal ? `<button type="button" class="btn btn-primary btn-lg" data-action="nav-boss">👹 오답 보스 ${wrongTotal}마리 격파</button>` : `<button type="button" class="btn btn-ghost btn-lg" data-nav="codex">📖 도감 펼치기</button>`}
             </div>
           </div>
@@ -441,6 +629,12 @@
               <h2>오늘 바로 할 것 <span class="n">추천</span></h2>
             </div>
             <div class="quick-grid">
+              <button type="button" class="quick-card rand" data-nav="random">
+                <span class="q-ico">🎲</span>
+                <strong>전 범위 랜덤 챌린지</strong>
+                <span>선사~현대 ${TOTAL_Q}문항을 섞어 10·25·50문제로. 도감 이론에서 만든 변형 문제가 섞여 매번 다르게 나와요.</span>
+                <span class="go">랜덤 챌린지 열기 →</span>
+              </button>
               <button type="button" class="quick-card red" data-action="stage" data-id="${recStage.id}">
                 <span class="q-ico">${recStage.icon}</span>
                 <strong>${recStage.no} ${esc(recStage.title)}</strong>
@@ -522,6 +716,14 @@
         </div>
       </div>
       <div class="stage-list stage-grid stage-grid--wide">${STAGES.map(stageCardHtml).join('')}</div>
+      <div class="rand-banner">
+        <div class="rb-ico">🎲</div>
+        <div class="rb-body">
+          <strong>전 범위 랜덤 챌린지</strong>
+          <p>${TOTAL_Q}문항을 시대 구분 없이 섞어 풀고, 도감 이론에서 새로 만든 변형 문제로 같은 개념을 다른 각도에서 다시 확인해요.</p>
+        </div>
+        <button type="button" class="btn btn-rand" data-nav="random">🎲 랜덤 챌린지 →</button>
+      </div>
       <div class="tip-box" style="margin-top:18px">
         <span class="ti">💡</span>
         <div><b>별점 기준</b> — 10문제 중 10개 정답 ★★★ · 8~9개 ★★ · 6~7개 ★ · 5개 이하 ☆. 한 판을 마칠 때마다 최고 기록만 갱신되고, 도감으로 개념을 잡은 뒤 도전하면 훨씬 수월해요.</div>
@@ -535,6 +737,8 @@
     const wc = wrongCount(sid);
     const mini = state.mini[sid];
     const encCard = ENC.find(c => c.stage === sid);
+    const pr = stageProgress(sid);
+    const cleared = pr.total > 0 && pr.tried >= pr.total;
     document.getElementById('app').innerHTML = `
       <button type="button" class="crumb" data-nav="stages">← 스테이지 목록</button>
       <section class="brief-hero" style="--tone:${s.tone}" data-num="${s.no}">
@@ -543,6 +747,7 @@
           <div>
             <div class="era">STAGE ${s.no} · ${esc(s.era)}</div>
             <h1>${esc(s.full)}</h1>
+            ${cleared ? `<div class="clear-badge">🎲 무한 랜덤 복습 열림 <small>문항 ${pr.total}개를 모두 풀었어요</small></div>` : ''}
           </div>
         </div>
         <p class="desc">${esc(s.desc)}</p>
@@ -557,7 +762,8 @@
       </div>
 
       <div class="brief-actions">
-        <button type="button" class="btn btn-accent btn-lg" data-action="start-quest" data-id="${sid}">⚔️ 10문제 타임어택 도전</button>
+        <button type="button" class="btn btn-accent btn-lg" data-action="start-quest" data-id="${sid}">${cleared ? '🎲 무한 랜덤 복습 시작' : '⚔️ 10문제 타임어택 도전'}</button>
+        <button type="button" class="btn btn-rand btn-lg" data-nav="random">🎲 전 범위 랜덤 챌린지</button>
         <button type="button" class="btn btn-ghost btn-lg" data-action="match-stage-go" data-id="${sid}">🎴 짝짓기 챌린지${mini ? ` (최고 ${mini.bestTime}초)` : ''}</button>
         ${encCard ? `<button type="button" class="btn btn-ghost btn-lg" data-action="codex-open" data-id="${encCard.id}">📖 이 단원 도감 보기</button>` : `<button type="button" class="btn btn-ghost btn-lg" data-nav="codex">📖 핵심 도감 보기</button>`}
       </div>
@@ -566,8 +772,79 @@
         <span class="ti">🎮</span>
         <div>
           <b>진행 방식</b> — 한 판에 ${QUEST_LEN}문제가 무작위 출제(사료·키워드 4지선다 + 빈칸 채우기)되고, 문제당 <b>${TIME_LIMIT}초</b> 제한이 있어요. 연속 정답은 <b>콤보 2x → 3x → 4x</b> 경험치! 빠르게 맞히면 속도 보너스도 붙어요.<br>
-          <b>틀린 문제</b>는 자동으로 <b>오답 보스전</b>에 쌓이고, 보스전에서 다시 맞혀야 격파(오답 삭제)됩니다.
+          <b>틀린 문제</b>는 자동으로 <b>오답 보스전</b>에 쌓이고, 보스전에서 다시 맞혀야 격파(오답 삭제)됩니다.<br>
+          ${cleared
+            ? `<b>🎲 무한 랜덤 복습</b> — 이 단원 ${pr.total}문항을 모두 풀었어요. 이제 매 판 절반은 도감 이론에서 새로 만든 변형 문제(방향을 바꿔 묻기·빈칸·옳지 않은 짝 찾기)로 나와서, 같은 문제를 그대로 반복하지 않아요.`
+            : `<b>🎲 무한 랜덤 복습</b> — 이 단원 ${pr.total}문항을 한 번씩 다 풀면 열려요. 다 푼 뒤에는 이론에서 만든 새 문제가 섞여 나옵니다.`}
         </div>
+      </div>
+    `;
+  }
+
+  /* =========================================================
+     RANDOM CHALLENGE — 전 범위 랜덤
+     ========================================================= */
+  function renderRandomBrief() {
+    const rp = randomPrefs();
+    const len = Number(rp.len);
+    const pool = basePoolAll();
+    const tried = pool.filter(q => solvedCount(q) > 0).length;
+    const pct = pool.length ? Math.round(tried / pool.length * 100) : 0;
+    const lens = [
+      { n: 10, name: '빠른 복습', desc: '이동 중·쉬는 시간에 한 판' },
+      { n: 25, name: '실전 하프', desc: '실제 50문항의 절반' },
+      { n: 50, name: '실전 풀 모의', desc: '실제 시험과 같은 문항 수' }
+    ];
+    document.getElementById('app').innerHTML = `
+      <button type="button" class="crumb" data-nav="stages">← 스테이지 목록</button>
+      <div class="page-head rand-head">
+        <div>
+          <span class="eyebrow">RANDOM CHALLENGE</span>
+          <h1>전 범위 랜덤 챌린지 🎲</h1>
+          <p>선사시대부터 현대사까지 <b>${TOTAL_Q}문항</b>을 시대 구분 없이 섞어 냅니다.
+          문항을 다 외워 버린 뒤에도 지루해지지 않도록, <b>도감 이론 안에서 새로 만든 변형 문제</b>가 매 판 섞여 나와요
+          — 방향을 바꿔 묻기, 빈칸 채우기, 옳지 않은 짝 찾기. 도감에 없는 내용은 절대 나오지 않습니다.</p>
+        </div>
+        <div class="stage-summary">
+          <span class="chip gold">📚 총 ${TOTAL_Q}문항</span>
+          <span class="chip green">📈 시도 ${tried}/${TOTAL_Q} · ${pct}%</span>
+          <span class="chip rand">🎲 이론 카드 ${FACTS.length}개</span>
+        </div>
+      </div>
+
+      <div class="rand-card">
+        <div class="rc-sec">
+          <div class="rc-label">문제 수</div>
+          <div class="len-grid">
+            ${lens.map(x => `<button type="button" class="len-btn ${x.n === len ? 'active' : ''}" data-action="random-len" data-id="${x.n}">
+              <b>${x.n}</b><span>${x.name}</span><em>${x.desc}</em>
+            </button>`).join('')}
+          </div>
+        </div>
+
+        <div class="rc-sec">
+          <div class="rc-label">출제 방식</div>
+          <div class="rand-toggle-row">
+            <button type="button" class="rand-toggle ${rp.full ? 'on' : ''}" data-action="random-full" aria-pressed="${rp.full}">
+              <span class="rt-switch" aria-hidden="true"></span>
+              <span class="rt-body">
+                <b>완전 랜덤</b>
+                <span>${rp.full ? `${TOTAL_Q}문항을 푼 횟수와 상관없이 완전히 무작위로 뽑아요.` : '아직 안 푼 문제를 먼저, 덜 푼 문제를 다음으로 뽑아요.'}</span>
+              </span>
+            </button>
+          </div>
+          <p class="rc-note">한 판 ${len}문제 중 약 ${Math.round(len * RANDOM_VARIANT_RATIO)}문제는 도감 이론 변형 문제로 나와요. 틀린 문제는 지금처럼 <b>오답 보스전</b>에 자동으로 쌓입니다.</p>
+        </div>
+
+        <div class="rc-sec">
+          <div class="rc-label">내 최고 기록</div>
+          <div class="best-row">
+            ${lens.map(x => `<span class="best-chip ${x.n === len ? 'active' : ''}"><b>${x.n}문제</b> ${rp.best[x.n] != null ? `${rp.best[x.n]}정답` : '—'}${rp.runs[x.n] ? ` <small>${rp.runs[x.n]}회</small>` : ''}</span>`).join('')}
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-rand btn-lg rc-start" data-action="start-random">🎲 ${len}문제 랜덤 챌린지 시작</button>
+        <p class="boss-note">문제당 ${TIME_LIMIT}초 · 콤보 2x → 3x → 4x 경험치 · 키보드 1~4 / Enter 단축키 그대로 · 기록은 이 브라우저에만 저장됩니다.</p>
       </div>
     `;
   }
@@ -577,21 +854,90 @@
      ========================================================= */
   let quest = null;
 
-  function pickQuestions(stageId, n) {
-    const pool = BY_STAGE[stageId] || [];
-    const weighted = shuffle(pool).sort((a, b) => {
-      const sa = (state.qstats[a.id] || { s: 0 }).s;
-      const sb = (state.qstats[b.id] || { s: 0 }).s;
-      return sa - sb;
-    });
-    return weighted.slice(0, Math.min(n, pool.length));
+  const RANDOM_VARIANT_RATIO = 0.4;   // 전 범위 랜덤 챌린지에서 이론 변형 문제 비중
+
+  function isStageCleared(stageId) {
+    const p = stageProgress(stageId);
+    return p.total > 0 && p.tried >= p.total;
   }
+  function solvedCount(q) { const st = state.qstats[q.id]; return st ? st.s : 0; }
+
+  /* 안 푼 문제 우선 → 덜 푼 문제 순. 직전 판에 나온 문제는 뒤로 민다. */
+  function orderBase(pool, avoidIds) {
+    const avoid = new Set(avoidIds || []);
+    const fresh = pool.filter(q => !avoid.has(q.id));
+    const seen = pool.filter(q => avoid.has(q.id));
+    const unattempted = shuffle(fresh.filter(q => solvedCount(q) === 0));
+    const rest = shuffle(fresh.filter(q => solvedCount(q) > 0)).sort((a, b) => solvedCount(a) - solvedCount(b));
+    return unattempted.concat(rest, shuffle(seen));
+  }
+  function orderBaseFull(pool, avoidIds) {
+    const avoid = new Set(avoidIds || []);
+    return shuffle(pool.filter(q => !avoid.has(q.id))).concat(shuffle(pool.filter(q => avoid.has(q.id))));
+  }
+
+  function pickQuestions(stageId, n, avoidIds) {
+    const pool = BY_STAGE[stageId] || [];
+    return orderBase(pool, avoidIds).slice(0, Math.min(n, pool.length));
+  }
+
+  function basePoolAll() {
+    const out = [];
+    STAGES.forEach(s => { (BY_STAGE[s.id] || []).forEach(q => out.push(q)); });
+    return out;
+  }
+
+  function questShell(mode, stageId, qids, extra) {
+    return Object.assign({
+      mode, stageId, qids, idx: 0, correct: 0, combo: 0, maxCombo: 0,
+      xp: 0, locked: false, timeLeft: TIME_LIMIT, done: false,
+      wrongThisRun: [], results: [], startedAt: Date.now()
+    }, extra || {});
+  }
+
   function newQuest(stageId) {
-    const qs = pickQuestions(stageId, QUEST_LEN);
-    return {
-      stageId, qids: qs.map(q => q.id), idx: 0, correct: 0, combo: 0, maxCombo: 0,
-      xp: 0, locked: false, timeLeft: TIME_LIMIT, done: false, wrongThisRun: [], results: [], startedAt: Date.now()
-    };
+    const key = 's' + stageId;
+    const cleared = isStageCleared(stageId);
+    const avoid = state.lastRun[key] || [];
+    let qids = [], factIds = [], baseIds = [];
+
+    if (cleared) {
+      // 🎲 무한 랜덤 복습 — 절반은 이 단원 문항, 절반은 도감 이론 변형 문제
+      const baseN = Math.ceil(QUEST_LEN / 2);
+      const base = pickQuestions(stageId, baseN, avoid);
+      const vars = makeVariants(QUEST_LEN - base.length, stageId, state.lastFacts[key] || []);
+      baseIds = base.map(q => q.id);
+      qids = shuffle(baseIds.concat(vars.map(v => v.id)));
+      factIds = vars.map(v => v.fact);
+    } else {
+      const base = pickQuestions(stageId, QUEST_LEN, avoid);
+      baseIds = base.map(q => q.id);
+      qids = baseIds.slice();
+    }
+    state.lastRun[key] = baseIds;
+    state.lastFacts[key] = factIds;
+    pruneGenSpecs();
+    save();
+    return questShell(cleared ? 'review' : 'stage', stageId, qids);
+  }
+
+  function newRandomQuest() {
+    const rp = randomPrefs();
+    const total = [10, 25, 50].indexOf(Number(rp.len)) >= 0 ? Number(rp.len) : 10;
+    const variantN = Math.max(3, Math.round(total * RANDOM_VARIANT_RATIO));
+    const baseN = total - variantN;
+    const key = 'all';
+    const avoid = state.lastRun[key] || [];
+    const pool = basePoolAll();
+    const ordered = rp.full ? orderBaseFull(pool, avoid) : orderBase(pool, avoid);
+    const base = ordered.slice(0, Math.min(baseN, pool.length));
+    const vars = makeVariants(variantN, null, state.lastFacts[key] || []);
+    const qids = shuffle(base.map(q => q.id).concat(vars.map(v => v.id)));
+    state.lastRun[key] = base.map(q => q.id);
+    state.lastFacts[key] = vars.map(v => v.fact);
+    pruneGenSpecs();
+    save();
+    return questShell('random', 0, qids, { len: total });
   }
   function comboMult(c) { return c >= 6 ? 4 : c >= 4 ? 3 : c >= 2 ? 2 : 1; }
 
@@ -620,8 +966,11 @@
         `<button type="button" class="choice-btn" data-action="choice" data-i="${i}"><span class="o-num">${'①②③④'[i]}</span><span class="c-text">${esc(c)}</span><span class="mark"></span><kbd class="key-badge" aria-hidden="true">${i + 1}</kbd></button>`
       ).join('')}</div>`;
     }
+    const typeLine = q.gen
+      ? `<div class="q-type gen${isBlank ? ' blank' : ''}">🎲 이론 변형 · ${esc(q.catLabel || '핵심 개념')}</div>`
+      : `<div class="q-type ${isBlank ? 'blank' : ''}">${isBlank ? '✏️ 빈칸 채우기' : '🎯 사료·키워드 4지선다'}</div>`;
     return `<div class="qcard" id="qcard">
-      <div class="q-type ${isBlank ? 'blank' : ''}">${isBlank ? '✏️ 빈칸 채우기' : '🎯 사료·키워드 4지선다'}</div>
+      ${typeLine}
       ${q.passage ? `<div class="q-passage">${esc(q.passage)}</div>` : ''}
       <div class="q-prompt">${promptHtml(q)}</div>
       ${body}
@@ -667,16 +1016,22 @@
 
   function renderQuestView() {
     clearTimer();
-    const s = STAGES.find(x => x.id === quest.stageId);
+    const isRandom = quest.mode === 'random';
+    const s = STAGES.find(x => x.id === quest.stageId) || STAGES[0];
     const q = ALL[quest.qids[quest.idx]];
+    const tag = isRandom
+      ? `🎲 전 범위 랜덤 챌린지 · ${quest.qids.length}문제`
+      : (quest.mode === 'review'
+        ? `🎲 무한 랜덤 복습 · ${s.icon} STAGE ${s.no}`
+        : `${s.icon} STAGE ${s.no} · ${esc(s.title)}`);
     quest.locked = false;
     quest.timeLeft = TIME_LIMIT;
     document.getElementById('app').innerHTML = `
       <div class="quest-wrap quest-layout">
         <div class="quest-main">
           <div class="quest-top">
-            <button type="button" class="q-back" data-action="quit-quest" data-id="${s.id}">← 나가기</button>
-            <span class="q-stage-tag">${s.icon} STAGE ${s.no} · ${esc(s.title)}</span>
+            <button type="button" class="q-back" data-action="quit-quest" data-id="${isRandom ? '' : s.id}">← 나가기</button>
+            <span class="q-stage-tag">${tag}</span>
             ${comboPillHtml()}
             <span class="q-progress" id="q-progress">${quest.idx + 1} / ${quest.qids.length}</span>
           </div>
@@ -755,6 +1110,7 @@
       <div class="explain-head"><span class="eh-ico">${ok ? '🎉' : '📌'}</span>${ok ? '정답입니다!' : '아쉽네요 — 이 키워드로 다시 잡아요'}</div>
       <div class="ans-line">정답 <b>${esc(ans)}</b>${(!ok && given) ? ` <span style="color:var(--red-deep)">· 내 답: ${esc(given)}</span>` : ''}</div>
       <div class="key-line"><span class="kl-ico">🔑</span><span>${esc(q.keys || '')}</span></div>
+      ${q.srcLabel ? `<div class="src-line">📖 도감 <b>${esc(q.srcLabel)}</b> 이론에서 출제</div>` : ''}
       <p>${esc(q.explain)}</p>
       <div class="next-row"><button type="button" class="btn btn-primary" data-action="next" id="next-btn">${nextLabel} → <kbd class="key-badge">Enter</kbd></button></div>
     </div>`;
@@ -824,38 +1180,137 @@
     }
   }
 
+  function randomBreakdown() {
+    const map = {};
+    quest.qids.forEach((qid, i) => {
+      const q = ALL[qid];
+      if (!q) return;
+      const key = q.stage || 0;
+      const o = map[key] || (map[key] = { stage: key, ok: 0, n: 0, gen: 0 });
+      o.n++;
+      if (q.gen) o.gen++;
+      if (quest.results[i] === true) o.ok++;
+    });
+    return Object.keys(map).map(k => map[k]).sort((a, b) => a.stage - b.stage);
+  }
+
+  function renderRandomResult() {
+    const total = quest.qids.length;
+    const correct = quest.correct;
+    const acc = Math.round(correct / total * 100);
+    const rp = randomPrefs();
+    const best = Number(rp.best[rp.len] || 0);
+    const runs = Number(rp.runs[rp.len] || 0);
+    const bd = randomBreakdown();
+    const genN = quest.qids.filter(id => ALL[id] && ALL[id].gen).length;
+    const head = acc >= 80 ? '합격 감각이에요! 🏆' : acc >= 60 ? '합격선 근처, 한 끗 남았어요 💪' : '오답이 가장 빠른 길이에요 📌';
+    const msg = acc >= 80
+      ? '전 범위에서 이 정도면 실제 시험도 흔들리지 않아요. 오답만 보스전에서 정리하고 다른 문제 수로 한 번 더 돌려 봐요.'
+      : acc >= 60
+        ? '합격선은 넘었어요. 아래 시대별 결과에서 약한 시대만 골라 그 스테이지를 다시 돌면 점수가 빨리 올라요.'
+        : '괜찮아요 — 틀린 문제는 전부 오답 보스전에 쌓였어요. 도감에서 약한 시대 표를 훑고 다시 도전해요.';
+    document.getElementById('app').innerHTML = `
+      <div class="quest-wrap">
+        <div class="result-card">
+          <div class="res-eyebrow">🎲 전 범위 랜덤 챌린지 · ${total}문제</div>
+          <h1>${head}</h1>
+          <div class="result-score">${correct} / ${total} 정답 <small>정답률 ${acc}%</small></div>
+          <div class="res-best">${quest.isBest ? (quest.prevBest ? `🎉 최고 기록 갱신! ${correct} / ${total}` : '첫 기록을 세웠어요!') : `최고 기록 ${best} / ${total} · ${runs}회 도전`}</div>
+          <div class="result-grid">
+            <div class="result-box"><small>획득 XP</small><b>+${comma(quest.xp)}</b></div>
+            <div class="result-box"><small>최고 콤보</small><b>${quest.maxCombo}</b></div>
+            <div class="result-box"><small>이번 오답</small><b style="color:${quest.wrongThisRun.length ? 'var(--red-deep)' : 'var(--green)'}">${quest.wrongThisRun.length}개</b></div>
+            <div class="result-box"><small>이론 변형 문제</small><b>${genN} / ${total}</b></div>
+          </div>
+          <div class="era-result">
+            <div class="er-title">시대별 결과 <small>틀린 시대를 골라 그 스테이지만 다시 도전해 보세요</small></div>
+            <div class="er-grid">
+              ${bd.map(b => {
+                const st = STAGES.find(x => x.id === b.stage);
+                if (!st) return '';
+                const pct = Math.round(b.ok / b.n * 100);
+                return `<div class="er-row">
+                  <span class="er-name">${st.icon} ${st.no} ${esc(st.title)}</span>
+                  <span class="er-bar"><span class="er-fill" style="width:${pct}%; background:${pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--gold)' : 'var(--red-deep)'}"></span></span>
+                  <b>${b.ok}/${b.n}</b>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+          <p class="result-msg">${msg}</p>
+          <div class="result-actions">
+            <button type="button" class="btn btn-accent" data-action="start-random">↻ 같은 설정으로 다시</button>
+            <button type="button" class="btn btn-rand" data-action="start-random-len" data-id="10">10문제</button>
+            <button type="button" class="btn btn-rand" data-action="start-random-len" data-id="25">25문제</button>
+            <button type="button" class="btn btn-rand" data-action="start-random-len" data-id="50">50문제</button>
+            <button type="button" class="btn btn-primary" data-action="nav-boss">👹 오답 보스전 가기</button>
+            <button type="button" class="btn btn-ghost" data-nav="random">설정 바꾸기</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
   function finishQuest() {
     clearTimer();
     quest.done = true;
+    const total = quest.qids.length;
+    const correct = quest.correct;
+    const acc = Math.round(correct / total * 100);
+
+    if (quest.mode === 'random') {
+      const rp = randomPrefs();
+      const key = String(rp.len);
+      quest.prevBest = Number(rp.best[key] || 0);
+      quest.isBest = correct > quest.prevBest;
+      rp.best[key] = Math.max(Number(rp.best[key] || 0), correct);
+      rp.runs[key] = Number(rp.runs[key] || 0) + 1;
+      const clearBonus = Math.round(correct * 3);
+      if (clearBonus) { addXP(clearBonus); quest.xp += clearBonus; }
+      save();
+      renderRandomResult();
+      return;
+    }
+
     const sid = quest.stageId;
     const s = STAGES.find(x => x.id === sid);
-    const correct = quest.correct;
     const stars = correct >= 10 ? 3 : correct >= 8 ? 2 : correct >= 6 ? 1 : 0;
-    const prev = stageStat(sid);
-    const st = {
-      stars: Math.max(prev.stars || 0, stars),
-      best: Math.max(prev.best || 0, correct),
-      runs: (prev.runs || 0) + 1
-    };
-    state.stages[sid] = st;
-    const clearBonus = stars * 30;
-    if (clearBonus) { addXP(clearBonus); quest.xp += clearBonus; }
+    const review = quest.mode === 'review';
+    let clearedNow = false;
+    if (!review) {
+      const prev = stageStat(sid);
+      const st = {
+        stars: Math.max(prev.stars || 0, stars),
+        best: Math.max(prev.best || 0, correct),
+        runs: (prev.runs || 0) + 1
+      };
+      state.stages[sid] = st;
+      const clearBonus = stars * 30;
+      if (clearBonus) { addXP(clearBonus); quest.xp += clearBonus; }
+      clearedNow = isStageCleared(sid);
+    } else {
+      const clearBonus = Math.round(correct * 2);
+      if (clearBonus) { addXP(clearBonus); quest.xp += clearBonus; }
+    }
     save();
-    const acc = Math.round(correct / quest.qids.length * 100);
-    const msg = correct === 10
+    const msg = correct === total
       ? '완벽해요! 이 단원은 이미 1급 감각이에요. 다른 스테이지로 넘어가도 좋아요.'
       : correct >= 8
         ? '아주 좋아요! 틀린 문제는 오답 보스전에서 다시 맞혀 격파하면 그대로 외워져요.'
         : correct >= 6
           ? '합격선은 넘었어요! 도감에서 이 단원 표를 한 번 훑고 오답 보스전으로 마무리해요.'
           : '괜찮아요 — 틀린 문제가 전부 오답 보스전에 쌓였어요. 도감으로 개념을 잡고 다시 도전하면 점수가 쑥 올라요.';
+    const genN = quest.qids.filter(id => ALL[id] && ALL[id].gen).length;
     document.getElementById('app').innerHTML = `
       <div class="quest-wrap">
         <div class="result-card">
-          <div class="res-eyebrow">STAGE ${s.no} · ${esc(s.title)}</div>
-          <h1>${stars === 3 ? '완벽 클리어! 🏆' : stars >= 1 ? '스테이지 클리어! 🎉' : '한 번 더 다듬어 볼까요? 💪'}</h1>
-          <div class="result-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? 'on' : 'off'}">★</span>`).join('')}</div>
-          <div class="result-score">${correct} / ${quest.qids.length} 정답 <small>정답률 ${acc}%</small></div>
+          <div class="res-eyebrow">${review ? '🎲 무한 랜덤 복습 · ' : ''}STAGE ${s.no} · ${esc(s.title)}</div>
+          <h1>${review
+            ? (correct === total ? '복습 완주! 🎲🏆' : '복습 한 판 완료 🎲')
+            : (stars === 3 ? '완벽 클리어! 🏆' : stars >= 1 ? '스테이지 클리어! 🎉' : '한 번 더 다듬어 볼까요? 💪')}</h1>
+          ${review ? '' : `<div class="result-stars">${[0, 1, 2].map(i => `<span class="${i < stars ? 'on' : 'off'}">★</span>`).join('')}</div>`}
+          <div class="result-score">${correct} / ${total} 정답 <small>정답률 ${acc}%</small></div>
+          ${review ? `<div class="res-best">도감 이론 변형 문제 ${genN}개 · 새 각도로 다시 확인했어요</div>` : ''}
+          ${clearedNow ? `<div class="clear-badge">🎲 무한 랜덤 복습 열림 <small>이 단원 문항을 모두 풀었어요 — 다음 판부터 이론 변형 문제가 섞여 나와요</small></div>` : ''}
           <div class="result-grid">
             <div class="result-box"><small>획득 XP</small><b>+${comma(quest.xp)}</b></div>
             <div class="result-box"><small>최고 콤보</small><b>${quest.maxCombo}</b></div>
@@ -864,7 +1319,7 @@
           </div>
           <p class="result-msg">${msg}</p>
           <div class="result-actions">
-            <button type="button" class="btn btn-accent" data-action="start-quest" data-id="${sid}">↻ 다시 도전</button>
+            <button type="button" class="btn btn-accent" data-action="start-quest" data-id="${sid}">${isStageCleared(sid) ? '🎲 무한 랜덤 복습 다시' : '↻ 다시 도전'}</button>
             <button type="button" class="btn btn-primary" data-action="nav-boss">👹 오답 보스전 가기</button>
             <button type="button" class="btn btn-ghost" data-action="codex-open" data-id="${(ENC.find(c => c.stage === sid) || {}).id || 'trend'}">📖 도감 보기</button>
             <button type="button" class="btn btn-ghost" data-nav="stages">스테이지 목록</button>
@@ -1499,9 +1954,36 @@
         else go('quest/' + sid);
         break;
       }
+      case 'start-random': {
+        quest = newRandomQuest();
+        if (parseHash().view === 'quest' && parseHash().param === 'random') { renderQuestView(); window.scrollTo(0, 0); }
+        else go('quest/random');
+        break;
+      }
+      case 'start-random-len': {
+        const n = Number(id);
+        if ([10, 25, 50].indexOf(n) >= 0) { randomPrefs().len = n; save(); }
+        quest = newRandomQuest();
+        if (parseHash().view === 'quest' && parseHash().param === 'random') { renderQuestView(); window.scrollTo(0, 0); }
+        else go('quest/random');
+        break;
+      }
+      case 'random-len': {
+        const n = Number(id);
+        if ([10, 25, 50].indexOf(n) >= 0) { randomPrefs().len = n; save(); renderRandomBrief(); }
+        break;
+      }
+      case 'random-full': {
+        const rp = randomPrefs();
+        rp.full = !rp.full;
+        save();
+        renderRandomBrief();
+        break;
+      }
       case 'quit-quest': {
+        const mode = quest && quest.mode;
         clearTimer(); quest = null;
-        go(id ? 'stage/' + id : 'stages');
+        if (mode === 'random') go('random'); else go(id ? 'stage/' + id : 'stages');
         break;
       }
       case 'choice': if (quest) handleAnswer(Number(num), false); else if (boss) handleBossAnswer(Number(num), false); break;
@@ -1616,6 +2098,8 @@
   let booted = false;
   function boot() {
     if (booted) return; booted = true;
+    ensureState();
+    rebuildGenSpecs();
     initSoundBtn();
     updateBadge();
     if (!location.hash) { history.replaceState(null, '', '#/home'); }
@@ -1637,6 +2121,8 @@
   window.KHQ = {
     get state() { return state; },
     get quest() { return quest; },
+    getQuestion(id) { return ALL[id] || null; },
+    facts: FACTS.length,
     get boss() { return boss; },
     get match() { return match; },
     totalQuestions: TOTAL_Q,
