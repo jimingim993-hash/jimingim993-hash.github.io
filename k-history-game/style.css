@@ -146,6 +146,9 @@ a.btn{text-decoration:none}
 .hero-pills{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px}
 .hero-pill{display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid var(--line); padding:7px 13px; border-radius:999px; font-size:13px; font-weight:700; color:var(--ink-2); box-shadow:var(--shadow-sm)}
 .hero-pill b{color:var(--red-deep)}
+.hero-pill-btn{cursor:pointer; font-family:inherit; line-height:1.6; transition:transform .14s ease, border-color .14s ease, box-shadow .14s ease, color .14s ease, background-color .14s ease}
+.hero-pill-btn:hover{border-color:var(--ink); color:var(--ink); background:var(--card-soft); box-shadow:0 6px 16px rgba(30,42,68,.14); transform:translateY(-1px)}
+.hero-pill-btn:active{transform:translateY(0); background:var(--paper-deep)}
 .dday{
   display:inline-flex; align-items:baseline; gap:6px; background:var(--ink); color:#FBF3E2; border-radius:14px;
   padding:8px 14px; font-weight:800; font-size:14px; box-shadow:0 6px 16px rgba(30,42,68,.28);

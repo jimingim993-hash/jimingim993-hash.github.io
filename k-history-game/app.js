@@ -564,10 +564,10 @@
             <p class="lead">회독·인출·오답 반복을 그대로 게임으로 옮겼어요. 7개 시대 ${TOTAL_Q}문항 퀘스트를 깨고, 틀린 문제는 오답 보스전에서 직접 격파하고, 노션 단권화 전체 내용을 <b>핵심 도감</b>에서 빠짐없이 회독하세요.</p>
             <div class="hero-pills">
               <span class="hero-pill">📚 <b>${TOTAL_Q}</b>문항 수록</span>
-              <span class="hero-pill">⚔️ 7개 시대 스테이지</span>
-              <span class="hero-pill">🎲 전 범위 랜덤 챌린지</span>
-              <span class="hero-pill">👹 오답 보스전</span>
-              <span class="hero-pill">📖 도감 ${ENC.length}장</span>
+              <button type="button" class="hero-pill hero-pill-btn" data-nav="stages" title="시대별 스테이지 보기">⚔️ 7개 시대 스테이지</button>
+              <button type="button" class="hero-pill hero-pill-btn" data-nav="random" title="전 범위 랜덤 챌린지 열기">🎲 전 범위 랜덤 챌린지</button>
+              <button type="button" class="hero-pill hero-pill-btn" data-nav="boss" title="오답 보스전 열기">👹 오답 보스전</button>
+              <button type="button" class="hero-pill hero-pill-btn" data-nav="codex" title="핵심 도감 펼치기">📖 도감 ${ENC.length}장</button>
             </div>
             <div class="btn-row">
               <button type="button" class="btn btn-accent btn-lg" data-action="stage" data-id="${recStage.id}">⚔️ ${recStage.no} 스테이지 도전</button>
